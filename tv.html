@@ -7,6 +7,7 @@
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
   #caixa { position: absolute; top: 0; left: 0; background: #000; }
+  #tela { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: fill; background: #000; display: none; }
   #player, #caixa iframe { width: 100%; height: 100%; border: 0; display: block; }
   /* TV desligada: a mesma textura de antes, preta com o brilhozinho no canto */
   /* a TV mostra so o recorte da pagina onde o YouTube poe o video (13,5% a 66% da altura, 0,5% a 96% da largura) */
@@ -17,6 +18,8 @@
 <body>
 <div id="aviso"></div>
 <div id="caixa"><div id="player"></div></div>
+<video id="tela" playsinline></video>
+<audio id="som"></audio>
 <script>
 // Uso: tv.html?v=ID_DO_VIDEO&s=SEGUNDOS
 //  v = id de 11 letras do video do YouTube
@@ -59,6 +62,77 @@ if (id.length !== 11) {
   caixa.style.display = 'none'; // sem video: fica so a tela desligada
 } else {
   document.getElementById('aviso').style.display = 'none';
+  caixa.style.display = 'none';
+  tocarDireto(); // video leve, sem o site do YouTube e sem comercial
+}
+
+// ---------- Video direto pelo Invidious (espelho do YouTube, sem comercial) ----------
+var reservas = ['inv.thepixora.com', 'invidious.privacydev.net', 'invidious.protokolla.fi', 'invidious.fdn.fr',
+                'yewtu.be', 'inv.nadeko.net', 'invidious.nerdvpn.de', 'iv.melmac.space'];
+var tela = document.getElementById('tela'), som = document.getElementById('som');
+
+function buscar(url, ms) {
+  return new Promise(function (ok, erro) {
+    var c = new AbortController(), t = setTimeout(function () { c.abort(); }, ms);
+    fetch(url, { signal: c.signal }).then(function (r) { clearTimeout(t); if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(ok, function (e) { clearTimeout(t); erro(e); });
+  });
+}
+
+function listaDeEspelhos() {
+  return buscar('https://api.invidious.io/instances.json?sort_by=health', 5000).then(function (lista) {
+    var hs = lista.filter(function (x) { return x[1] && x[1].type === 'https' && x[1].api; }).map(function (x) { return x[0]; });
+    reservas.forEach(function (h) { if (hs.indexOf(h) < 0) hs.push(h); });
+    return hs;
+  }, function () { return reservas.slice(); });
+}
+
+function escolher(formatos, tipo) {
+  var bons = formatos.filter(function (f) { return f.type && f.type.indexOf(tipo) === 0 && f.type.indexOf('webm') >= 0; });
+  if (tipo === 'video') {
+    bons = bons.filter(function (f) { return (parseInt(f.resolution) || 0) <= 720; });
+    bons.sort(function (a, b) { return (parseInt(b.resolution) || 0) - (parseInt(a.resolution) || 0); });
+  } else {
+    bons.sort(function (a, b) { return (parseInt(b.bitrate) || 0) - (parseInt(a.bitrate) || 0); });
+  }
+  return bons[0];
+}
+
+function tentar(hosts, i) {
+  if (i >= hosts.length) { usarYoutube(); return; } // nenhum espelho deu: usa o player do YouTube
+  var h = hosts[i];
+  buscar('https://' + h + '/api/v1/videos/' + id + '?local=true&fields=adaptiveFormats', 7000).then(function (d) {
+    var v = escolher(d.adaptiveFormats || [], 'video'), a = escolher(d.adaptiveFormats || [], 'audio');
+    if (!v || !a) throw new Error('sem formato');
+    var base = 'https://' + h;
+    function abs(u) { return u.indexOf('http') === 0 ? u : base + u; }
+    var falhou = false;
+    function proximo() { if (falhou) return; falhou = true; tela.pause(); som.pause(); tentar(hosts, i + 1); }
+    tela.onerror = proximo; som.onerror = proximo;
+    var trava = setTimeout(function () { if (tela.readyState < 2) proximo(); }, 15000);
+    tela.oncanplay = function () { clearTimeout(trava); };
+    tela.src = abs(v.url); som.src = abs(a.url);
+    tela.muted = true;
+    var p = pontoAtual();
+    tela.currentTime = p; som.currentTime = p;
+    tela.style.display = 'block';
+    tela.play(); som.play();
+  }).catch(function () { tentar(hosts, i + 1); });
+}
+
+function tocarDireto() { listaDeEspelhos().then(function (hs) { tentar(hs, 0); }); }
+
+// mantem o som colado na imagem
+tela.addEventListener('waiting', function () { som.pause(); });
+tela.addEventListener('playing', function () { som.currentTime = tela.currentTime; som.play(); });
+setInterval(function () {
+  if (!tela.paused && Math.abs(som.currentTime - tela.currentTime) > 0.3) som.currentTime = tela.currentTime;
+}, 1000);
+
+// ---------- Reserva: player do YouTube embutido ----------
+function usarYoutube() {
+  tela.style.display = 'none';
+  caixa.style.display = 'block';
   var s = document.createElement('script');
   s.src = 'https://www.youtube.com/iframe_api';
   document.head.appendChild(s);
