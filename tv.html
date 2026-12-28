@@ -18,11 +18,26 @@
 <script>
 // Uso: tv.html?v=ID_DO_VIDEO&s=SEGUNDOS
 //  v = id de 11 letras do video do YouTube
-//  s = em que segundo o video ja esta pra quem chegou depois (o servidor manda)
+//  s = em que segundo o video ja estava quando o servidor mandou o link
+//  mudo=1  = so a imagem (a tela da TV), sem som
+//  som=1   = so o som (fica num ponto invisivel na frente da TV), sem imagem
+//  a = hora (unix) em que o video comecou no servidor; serve pra se a pagina recarregar sozinha
+//      ela voltar pro ponto certo, e nao pro comeco
 var q = new URLSearchParams(location.search);
 var id = (q.get('v') || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 11);
 var inicio = Math.max(0, parseInt(q.get('s'), 10) || 0);
 var abriuEm = Date.now();
+var comecou = parseInt(q.get('a'), 10) || 0;
+var sempreMudo = q.get('mudo') === '1';
+var soSom = q.get('som') === '1';
+// em que segundo o video deveria estar agora
+function pontoAtual() {
+  if (comecou > 0) {
+    var d = Date.now() / 1000 - comecou;
+    if (d >= 0 && d < 6 * 3600) return d; // relogio do PC parece certo
+  }
+  return inicio + (Date.now() - abriuEm) / 1000;
+}
 // o video ocupa a tela inteira, sem faixa preta: o player fica em 16:9 e e esticado na altura
 var caixa = document.getElementById('caixa');
 function encaixar() {
@@ -31,7 +46,12 @@ function encaixar() {
   caixa.style.transformOrigin = '0 0';
   caixa.style.transform = 'scaleY(' + (h / ph) + ')';
 }
-encaixar(); window.addEventListener('resize', encaixar);
+if (soSom) {
+  // pagina so de som: o player fica minusculo, nao precisa aparecer
+  caixa.style.width = '4px'; caixa.style.height = '4px';
+} else {
+  encaixar(); window.addEventListener('resize', encaixar);
+}
 
 if (id.length === 11) {
   document.getElementById('aviso').style.display = 'none';
@@ -43,7 +63,7 @@ if (id.length === 11) {
 var player, tentativas = 0, semSom = false;
 // testa o som de novo de tempos em tempos, caso tenha precisado comecar mudo
 setInterval(function () {
-  if (player && semSom && player.getPlayerState && player.getPlayerState() === 1) {
+  if (player && semSom && !sempreMudo && player.getPlayerState && player.getPlayerState() === 1) {
     player.unMute(); player.setVolume(100);
     setTimeout(function () { if (player.getPlayerState() !== 1) { player.mute(); player.playVideo(); } else { semSom = false; } }, 1500);
   }
@@ -51,12 +71,14 @@ setInterval(function () {
 function onYouTubeIframeAPIReady() {
   player = new YT.Player('player', {
     videoId: id,
-    playerVars: { autoplay: 1, start: inicio, controls: 0, rel: 0, playsinline: 1, modestbranding: 1,
+    playerVars: { autoplay: 1, start: Math.floor(pontoAtual()), mute: sempreMudo ? 1 : 0, controls: 0, rel: 0, playsinline: 1, modestbranding: 1,
                   iv_load_policy: 3, disablekb: 1, fs: 0, origin: location.origin },
     events: {
       onReady: function (e) {
         // pula pro ponto em que o video esta pra todo mundo (conta o tempo que a pagina levou pra abrir)
-        if (inicio > 0) e.target.seekTo(inicio + (Date.now() - abriuEm) / 1000, true);
+        var p = pontoAtual();
+        if (p > 2) e.target.seekTo(p, true);
+        if (sempreMudo) { e.target.mute(); e.target.playVideo(); return; }
         e.target.unMute();
         e.target.setVolume(100);
         e.target.playVideo();
@@ -68,10 +90,10 @@ function onYouTubeIframeAPIReady() {
       },
       onStateChange: function (e) {
         // quando estiver tocando, garante o som ligado
-        if (e.data === YT.PlayerState.PLAYING && !semSom && player.isMuted()) { player.unMute(); player.setVolume(100); }
+        if (e.data === YT.PlayerState.PLAYING && !semSom && !sempreMudo && player.isMuted()) { player.unMute(); player.setVolume(100); }
       },
       onError: function () {
-        if (tentativas++ < 3) setTimeout(function () { player.loadVideoById(id); }, 3000);
+        if (tentativas++ < 3) setTimeout(function () { player.loadVideoById({ videoId: id, startSeconds: pontoAtual() }); }, 3000);
       }
     }
   });
