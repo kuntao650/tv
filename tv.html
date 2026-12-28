@@ -64,13 +64,6 @@ if (id.length !== 11) {
 }
 
 var player, tentativas = 0, semSom = false;
-// testa o som de novo de tempos em tempos, caso tenha precisado comecar mudo
-setInterval(function () {
-  if (player && semSom && !sempreMudo && player.getPlayerState && player.getPlayerState() === 1) {
-    player.unMute(); player.setVolume(100);
-    setTimeout(function () { if (player.getPlayerState() !== 1) { player.mute(); player.playVideo(); } else { semSom = false; } }, 1500);
-  }
-}, 10000);
 function onYouTubeIframeAPIReady() {
   player = new YT.Player('player', {
     host: 'https://www.youtube-nocookie.com', // modo de privacidade do YouTube: menos comercial personalizado
@@ -79,22 +72,12 @@ function onYouTubeIframeAPIReady() {
                   iv_load_policy: 3, disablekb: 1, fs: 0, origin: location.origin },
     events: {
       onReady: function (e) {
-        // pula pro ponto em que o video esta pra todo mundo (conta o tempo que a pagina levou pra abrir)
-        var p = pontoAtual();
-        if (p > 5) e.target.seekTo(p, true);
+        // o ponto certo do video ja vai no "start" (pular com seekTo puxava comercial do meio do video)
         if (sempreMudo) { e.target.mute(); e.target.playVideo(); return; }
+        // so manda tocar uma vez e deixa o YouTube cuidar do resto (mexer durante o comercial atrapalhava)
         e.target.unMute();
         e.target.setVolume(100);
         e.target.playVideo();
-        // so tira o som se o video nem comecou depois de 8 segundos (carregando nao conta)
-        setTimeout(function () {
-          var st = player.getPlayerState();
-          if (st === -1 || st === YT.PlayerState.CUED) { player.mute(); player.playVideo(); semSom = true; }
-        }, 8000);
-      },
-      onStateChange: function (e) {
-        // quando estiver tocando, garante o som ligado
-        if (e.data === YT.PlayerState.PLAYING && !semSom && !sempreMudo && player.isMuted()) { player.unMute(); player.setVolume(100); }
       },
       onError: function (e) {
         // nao recarrega o video (recarregar puxava um comercial novo); so tenta de novo se o video nem abriu
