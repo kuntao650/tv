@@ -73,6 +73,7 @@ setInterval(function () {
 }, 10000);
 function onYouTubeIframeAPIReady() {
   player = new YT.Player('player', {
+    host: 'https://www.youtube-nocookie.com', // modo de privacidade do YouTube: menos comercial personalizado
     videoId: id,
     playerVars: { autoplay: 1, start: Math.floor(pontoAtual()), mute: sempreMudo ? 1 : 0, controls: 0, rel: 0, playsinline: 1, modestbranding: 1,
                   iv_load_policy: 3, disablekb: 1, fs: 0, origin: location.origin },
@@ -80,7 +81,7 @@ function onYouTubeIframeAPIReady() {
       onReady: function (e) {
         // pula pro ponto em que o video esta pra todo mundo (conta o tempo que a pagina levou pra abrir)
         var p = pontoAtual();
-        if (p > 2) e.target.seekTo(p, true);
+        if (p > 5) e.target.seekTo(p, true);
         if (sempreMudo) { e.target.mute(); e.target.playVideo(); return; }
         e.target.unMute();
         e.target.setVolume(100);
@@ -95,8 +96,9 @@ function onYouTubeIframeAPIReady() {
         // quando estiver tocando, garante o som ligado
         if (e.data === YT.PlayerState.PLAYING && !semSom && !sempreMudo && player.isMuted()) { player.unMute(); player.setVolume(100); }
       },
-      onError: function () {
-        if (tentativas++ < 3) setTimeout(function () { player.loadVideoById({ videoId: id, startSeconds: pontoAtual() }); }, 3000);
+      onError: function (e) {
+        // nao recarrega o video (recarregar puxava um comercial novo); so tenta de novo se o video nem abriu
+        if ((e.data === 2 || e.data === 5) && tentativas++ < 1) setTimeout(function () { player.loadVideoById({ videoId: id, startSeconds: pontoAtual() }); }, 5000);
       }
     }
   });
